@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>EDAMM</title>
+    <style>
+        body { margin: 0; background: #050505; display: flex; justify-content: center; align-items: center; height: 100vh; font-family: 'Courier New', Courier, monospace; overflow: hidden; }
+        canvas { 
+            background: #87CEEB; 
+            border: 4px solid #333; 
+            image-rendering: pixelated;
+            box-shadow: 0 0 50px rgba(0,0,0,0.8); 
+        }
+        
+        #sifreEkrani {
+            display: none; position: absolute; background: #8B4513; padding: 20px; border: 4px solid #FFD700; border-radius: 5px; text-align: center; color: white;
+            box-shadow: 0 0 20px rgba(0,0,0,0.8); font-family: 'Courier New', Courier, monospace; z-index: 10;
+        }
+        #sifreEkrani input { padding: 10px; font-size: 16px; border: 2px solid #5C3A21; margin: 10px 0; background: #F5DEB3; font-weight: bold;}
+        #sifreEkrani button { padding: 10px 20px; font-size: 16px; cursor: pointer; background: #27ae60; color: white; border: 2px solid #fff; font-weight: bold;}
+    </style>
+</head>
+<body>
+
+<div id="sifreEkrani">
+    <h3 id="sifreBaslik" style="margin: 0 0 10px 0;">Kilitli</h3>
+    <p id="sifreIpucu">İpucu...</p>
+    <input type="text" id="sifreInput" placeholder="Cevap..." autocomplete="off">
+    <br><button onclick="sifreyiKontrolEt()">Onayla</button>
+</div>
+
+<canvas id="gameCanvas" width="800" height="500"></canvas>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+
+    // --- GENEL OYUN YÖNETİMİ ---
+    const GRAVITY = 0.5; 
+    let oyunDurdu = false, oyunBitti = false, kameraX = 0, mevcutSeviye = 1, etkilesimSifirlandi = true, aktifSifreHedefi = null;
+
+    let oyuncu = { 
+        x: 100, y: 100, w: 24, h: 42, vx: 0, vy: 0, hiz: 3.5, yerde: false, 
+        envanter: 0, yon: 1, hareketEdiyor: false, animasyonKaresi: 0, platform: null 
+    };
+
+    // --- BÖLÜM VERİLERİ ---
+    const l1_platformlar = [{x:0,y:430,w:1200,h:100},{x:1280,y:430,w:200,h:100},{x:1560,y:370,w:150,h:20},{x:1790,y:430,w:200,h:100},{x:2070,y:360,w:120,h:20},{x:2260,y:430,w:1500,h:100}];
+    const l1_sandik = { x: 1000, y: 390, w: 40, h: 40, acildi: false };
+    const l1_avm = { x: 2800, y: 270, w: 120, h: 160 };
+
+    const l2_platformlar = [{x:0,y:450,w:800,h:50},{x:650,y:350,w:150,h:20},{x:500,y:280,w:40,h:10,kucuk:true},{x:350,y:220,w:40,h:10,kucuk:true},{x:200,y:170,w:40,h:10,kucuk:true},{x:0,y:130,w:150,h:20},{x:550,y:130,w:250,h:20}];
+    const l2_hp = { x: 160, y: 130, w: 100, h: 15, minX: 160, maxX: 540, hiz: 1.5, yon: 1 };
+    const l2_koltuklar = [{x:250,y:410,w:40,h:40,minX:0,maxX:610},{x:20,y:90,w:40,h:40,minX:0,maxX:110}];
+    const l2_sarma = { x: 50, y: 118, w: 24, h: 12, alindi: false };
+    const l2_kapi = { x: 680, y: 30, w: 60, h: 100, acikMi: false };
+
+    const l3_zeminY = 420;
+    const l3_platformlar = [{x:0,y:l3_zeminY,w:800,h:80,tip:"tas"},{x:880,y:370,w:100,h:20,tip:"tahta"},{x:1060,y:320,w:100,h:20,tip:"tahta"},{x:1240,y:370,w:100,h:20,tip:"tahta"},{x:1420,y:320,w:100,h:20,tip:"tahta"},{x:1600,y:370,w:100,h:20,tip:"tahta"},{x:1780,y:l3_zeminY,w:1500,h:80,tip:"tas"}];
+    const l3_sarma = { x: 2000, y: l3_zeminY - 20, w: 24, h: 12, alindi: false };
+    let l3_kitty = { x: 2300, y: l3_zeminY - 40, w: 40, h: 40, asama: 0, patladi: false };
+    let l3_anahtar = { x: 2310, y: l3_zeminY - 20, w: 20, h: 10, gorunur: false, alindi: false };
+    const l3_kalpliKapi = { x: 2800, y: l3_zeminY - 100, w: 70, h: 100 };
+
+    const l4_zeminY = 420;
+    const l4_platformlar = [{ x: 0, y: l4_zeminY, w: 1500, h: 80 }];
+    const l4_masa = { x: 1000, y: l4_zeminY - 35, w: 70, h: 35 };
+    const l4_partner = { x: 1020, y: l4_zeminY - 77, w: 24, h: 42 };
+    const l4_mesaj = "Önceki yanlış hareketlerim, söylediklerim ve yaptıklarım için senden özür dilerim senin için yaptığım oyunu beğenirsin umarım ama biliyorum yapılanları sadece bir oyunla telafi edemem sana sürpriz bir hediye almak istedim şuan hediyeyi sana nasıl vereceğimi hala bilmiyorum sana bizzat ellerimle vermek isterdim ama geldiğim zaman yaparız aşkım. seni üzdüğüm için pişmanım seni çok seviyorum umarım hediyeni seversin";
+
+    // --- KONTROLLER ---
+    const tuslar = {};
+    window.onkeydown = (e) => { tuslar[e.code] = true; if(oyunDurdu && e.code === 'Enter') sifreyiKontrolEt(); };
+    window.onkeyup = (e) => { tuslar[e.code] = false; if(e.code === 'KeyE') etkilesimSifirlandi = true; };
+
+    function carpistilarMi(r1, r2) { return (r1.x < r2.x + r2.w && r1.x + r1.w > r2.x && r1.y < r2.y + r2.h && r1.y + r1.h > r2.y); }
+
+    function baslatSeviye(seviye) {
+        mevcutSeviye = seviye; oyunDurdu = false; kameraX = 0; oyuncu.vx = 0; oyuncu.vy = 0;
+        if (seviye === 1) { canvas.style.background = "#5D9CEC"; oyuncu.x = 100; oyuncu.y = 100; } 
+        else if (seviye === 2) { canvas.style.background = "#1a1a1a"; oyuncu.x = 30; oyuncu.y = 380; alert("Bölüm 2!"); } 
+        else if (seviye === 3) { canvas.style.background = "#87CEEB"; oyuncu.x = 100; oyuncu.y = 300; alert("Bölüm 3!"); }
+        else if (seviye === 4) { canvas.style.background = "#2c003e"; oyuncu.x = 100; oyuncu.y = 300; alert("Final!"); }
+    }
+
+    // --- ÇİZİMLER ---
+    function cizKizKarakter(x, y, yon, hareketEdiyor, animKare) {
+        ctx.save();
+        ctx.translate(x + oyuncu.w / 2, y); ctx.scale(yon, 1);
+        let basX = -12; let bacakAci = (hareketEdiyor) ? Math.sin(animKare) * 6 : (oyuncu.yerde ? 0 : 4);
+        ctx.fillStyle = "#F5CBA7"; ctx.fillRect(basX + 8 - bacakAci, 32, 6, 10);
+        ctx.fillStyle = "#111"; ctx.beginPath(); ctx.moveTo(basX+4, 24); ctx.lineTo(basX+20, 24); ctx.lineTo(basX+24, 34); ctx.lineTo(basX, 34); ctx.fill();
+        ctx.fillStyle = "#FAD7A1"; ctx.fillRect(basX + 10 + bacakAci, 32, 6, 10);
+        ctx.fillStyle = "#C0392B"; ctx.fillRect(basX + 6, 12, 12, 14);
+        ctx.fillStyle = "#F5CBA7"; ctx.fillRect(basX + 6, 0, 12, 12);
+        ctx.fillStyle = "#000"; ctx.fillRect(basX + 4, -2, 16, 6); ctx.fillRect(basX + 2, 2, 6, 16);
+        ctx.restore();
+    }
+
+    function cizPartner(x, y) {
+        ctx.save();
+        ctx.fillStyle = "#111"; ctx.fillRect(x + 4, y + 32, 6, 10); ctx.fillRect(x + 14, y + 32, 6, 10);
+        ctx.fillStyle = "#2980b9"; ctx.fillRect(x + 4, y + 12, 16, 20);
+        ctx.fillStyle = "#F5CBA7"; ctx.fillRect(x + 6, y, 12, 12);
+        ctx.fillStyle = "#000"; ctx.fillRect(x + 4, y - 2, 16, 6);
+        ctx.fillRect(x + 2, y + 2, 4, 10); ctx.fillRect(x + 18, y + 2, 4, 10);
+        ctx.fillStyle = "#4CAF50"; ctx.fillRect(x+18, y+18, 4, 10); 
+        ctx.font = "16px Arial"; ctx.fillText("💐", x+15, y+20); 
+        ctx.restore();
+    }
+
+    function cizSinemaPerdesi() {
+        ctx.fillStyle = "#333"; ctx.fillRect(140, 90, 520, 270);
+        ctx.fillStyle = "#000"; ctx.fillRect(150, 100, 500, 250); 
+        // Nick (Tilki)
+        ctx.fillStyle = "#E64A19"; ctx.fillRect(280, 190, 40, 60); 
+        ctx.fillStyle = "#FFCC80"; ctx.fillRect(290, 175, 20, 20); 
+        // Judy (Tavşan)
+        ctx.fillStyle = "#90A4AE"; ctx.fillRect(380, 205, 30, 40); 
+        ctx.fillStyle = "#EEEEEE"; ctx.fillRect(385, 190, 20, 20); 
+        ctx.fillStyle = "#EEEEEE"; ctx.fillRect(385, 170, 6, 20); ctx.fillRect(399, 170, 6, 20);
+    }
+
+    // --- REVİZE HELLO KITTY ÇİZİMİ ---
+    function cizHelloKitty(x, y, asama) {
+        if(l3_kitty.patladi) return;
+        ctx.save();
+        let olcek = 1 + (asama * 0.4); 
+        ctx.translate(x + 20, y + 20); 
+        ctx.scale(olcek, olcek);
+        ctx.translate(-20, -20);
+
+        // Kafa (Beyaz Ovalimsi)
+        ctx.fillStyle = "#FFF";
+        ctx.fillRect(5, 5, 30, 25);
+        // Kulaklar
+        ctx.fillRect(5, 0, 8, 8); ctx.fillRect(27, 0, 8, 8);
+        // Gözler (Siyah Noktalar)
+        ctx.fillStyle = "#000";
+        ctx.fillRect(10, 15, 4, 5); ctx.fillRect(26, 15, 4, 5);
+        // Burun (Sarı)
+        ctx.fillStyle = "#FFEB3B";
+        ctx.fillRect(18, 20, 4, 3);
+        // Bıyıklar
+        ctx.fillStyle = "#000";
+        ctx.fillRect(0, 15, 4, 2); ctx.fillRect(0, 20, 4, 2);
+        ctx.fillRect(36, 15, 4, 2); ctx.fillRect(36, 20, 4, 2);
+        // İkonik Kırmızı Kurdele
+        ctx.fillStyle = "#E91E63";
+        ctx.fillRect(28, 2, 10, 10);
+        ctx.fillStyle = "#FFF"; ctx.fillRect(32, 6, 2, 2); // Kurdele detayı
+        
+        ctx.restore();
+    }
+
+    // --- DİĞER FONKSİYONLAR ---
+    function cizSarma(x, y) { ctx.fillStyle = "#2E7D32"; ctx.fillRect(x, y, 24, 12); ctx.fillStyle = "#4CAF50"; ctx.fillRect(x + 4, y + 2, 2, 8); }
+    function cizEv(x, y) { ctx.fillStyle = "#E3DAC9"; ctx.fillRect(x, y, 160, 180); ctx.fillStyle = "#8B0000"; ctx.beginPath(); ctx.moveTo(x-20, y); ctx.lineTo(x+80, y-80); ctx.lineTo(x+180, y); ctx.fill(); ctx.fillStyle = "#5C3A21"; ctx.fillRect(x+60, y+100, 40, 80); }
+    function cizAVM(x, y, w, h) { ctx.fillStyle = "#2C3E50"; ctx.fillRect(x-100, y-80, w+200, h+80); ctx.fillStyle = "#E74C3C"; ctx.fillRect(x-80, y-60, w+160, 40); ctx.fillStyle="white"; ctx.font="bold 20px 'Courier New'"; ctx.fillText("17 BURDA AVM", x-65, y-32); ctx.fillStyle = "#000"; ctx.fillRect(x, y, w, h); }
+    function cizSandik1() { if(l1_sandik.acildi) return; ctx.fillStyle = "#8B4513"; ctx.fillRect(l1_sandik.x, l1_sandik.y, 40, 40); ctx.fillStyle = "#FFD700"; ctx.fillRect(l1_sandik.x+16, l1_sandik.y+16, 8, 12); }
+    function cizKoltuk(x, y) { ctx.fillStyle = "#8B0000"; ctx.fillRect(x, y + 10, 40, 30); ctx.fillStyle = "#2C3E50"; ctx.fillRect(x - 2, y + 5, 6, 35); ctx.fillRect(x + 36, y + 5, 6, 35); }
+    function cizKapi2() { let x = l2_kapi.x, y = l2_kapi.y, w = l2_kapi.w, h = l2_kapi.h; ctx.fillStyle = l2_kapi.acikMi ? "rgba(0,0,0,0.5)" : "#5C3A21"; ctx.fillRect(x, y, w, h); }
+    function cizAnahtar(x, y) { if(!l3_anahtar.gorunur || l3_anahtar.alindi) return; ctx.fillStyle = "#FFD700"; ctx.fillRect(x, y, 15, 4); }
+    function cizKalpliKapi() { let x = l3_kalpliKapi.x, y = l3_kalpliKapi.y, w = l3_kalpliKapi.w, h = l3_kalpliKapi.h; ctx.fillStyle = "#ECF0F1"; ctx.fillRect(x, y, w, h); ctx.fillStyle = "#E74C3C"; ctx.font="20px Arial"; ctx.fillText("❤️", x+20, y+50); }
+
+    function cizFinalSahnesi() {
+        ctx.fillStyle = "#e74c3c"; for(let i=0; i<1500; i+=200) { ctx.font = "24px Arial"; ctx.fillText("❤️", i, l4_zeminY - 20); }
+        ctx.fillStyle = "rgba(0, 0, 0, 0.7)"; ctx.fillRect(100, 40, 600, 280);
+        ctx.strokeStyle = "#e74c3c"; ctx.lineWidth = 4; ctx.strokeRect(100, 40, 600, 280);
+        ctx.fillStyle = "white"; ctx.font = "bold 14px 'Courier New'";
+        let kelimeler = l4_mesaj.split(' '), satir = '', y = 80;
+        for(let n = 0; n < kelimeler.length; n++) {
+            if (ctx.measureText(satir + kelimeler[n]).width > 550) { ctx.fillText(satir, 125, y); satir = kelimeler[n] + ' '; y += 22; }
+            else { satir += kelimeler[n] + ' '; }
+        }
+        ctx.fillText(satir, 125, y);
+        ctx.fillStyle = "#5C3A21"; ctx.fillRect(l4_masa.x, l4_masa.y, 70, 35);
+        ctx.fillText("🌹", l4_masa.x + 25, l4_masa.y - 5);
+        cizPartner(l4_partner.x, l4_partner.y);
+    }
+
+    function guncelle() {
+        if (oyunDurdu || oyunBitti) return;
+        if (mevcutSeviye === 2) {
+            l2_hp.x += l2_hp.hiz * l2_hp.yon;
+            if(l2_hp.x <= l2_hp.minX || l2_hp.x + l2_hp.w >= l2_hp.maxX) l2_hp.yon *= -1;
+            if (oyuncu.yerde && oyuncu.platform === l2_hp) oyuncu.x += l2_hp.hiz * l2_hp.yon;
+            for (let k of l2_koltuklar) {
+                if (carpistilarMi(oyuncu, k) && oyuncu.y + oyuncu.h > k.y + 10) {
+                    if (tuslar['ArrowRight']) { k.x += oyuncu.hiz; oyuncu.x = k.x - oyuncu.w; } 
+                    else if (tuslar['ArrowLeft']) { k.x -= oyuncu.hiz; oyuncu.x = k.x + k.w; }
+                }
+                k.x = Math.max(k.minX, Math.min(k.x, k.maxX));
+            }
+        }
+        oyuncu.hareketEdiyor = false;
+        if (tuslar['ArrowRight']) { oyuncu.vx = oyuncu.hiz; oyuncu.yon = 1; oyuncu.hareketEdiyor = true; } 
+        else if (tuslar['ArrowLeft']) { oyuncu.vx = -oyuncu.hiz; oyuncu.yon = -1; oyuncu.hareketEdiyor = true; } 
+        else { oyuncu.vx = 0; }
+        if (oyuncu.hareketEdiyor) oyuncu.animasyonKaresi += 0.3; 
+        oyuncu.x += oyuncu.vx; if(oyuncu.x < 0) oyuncu.x = 0;
+        oyuncu.vy += GRAVITY; oyuncu.y += oyuncu.vy;
+        oyuncu.yerde = false; oyuncu.platform = null;
+        let zeminler = (mevcutSeviye === 1) ? l1_platformlar : (mevcutSeviye === 2) ? l2_platformlar.concat(l2_koltuklar).concat([l2_hp]) : (mevcutSeviye === 3) ? l3_platformlar : l4_platformlar;
+        for (let p of zeminler) {
+            if (oyuncu.vy > 0 && oyuncu.x + oyuncu.w - 5 > p.x && oyuncu.x + 5 < p.x + p.w && oyuncu.y + oyuncu.h >= p.y && oyuncu.y + oyuncu.h <= p.y + 20) {
+                oyuncu.y = p.y - oyuncu.h; oyuncu.vy = 0; oyuncu.yerde = true; oyuncu.platform = p;
+            }
+        }
+        if (tuslar['ArrowUp'] && oyuncu.yerde) { oyuncu.vy = -11; oyuncu.yerde = false; }
+        if (oyuncu.y > 600) { alert("Düştün!"); baslatSeviye(mevcutSeviye); }
+        kameraX = (mevcutSeviye === 2) ? 0 : Math.max(0, oyuncu.x - canvas.width / 2);
+
+        if (tuslar['KeyE'] && etkilesimSifirlandi) {
+            if (mevcutSeviye === 1) {
+                if (Math.abs(oyuncu.x - l1_sandik.x) < 50 && !l1_sandik.acildi) acSifre("sandik1", "İlk konuştuğumuz tarih?", "1 KASIM");
+                else if (Math.abs(oyuncu.x - l1_avm.x) < 80 && l1_sandik.acildi) baslatSeviye(2);
+            } else if (mevcutSeviye === 2) {
+                if (Math.abs(oyuncu.x - l2_kapi.x) < 80) l2_kapi.acikMi ? baslatSeviye(3) : acSifre("kapi2", "Sana nasıl seslenirdim?", "EDAMM");
+            } else if (mevcutSeviye === 3) {
+                if (Math.abs(oyuncu.x - l3_kitty.x) < 80 && !l3_kitty.patladi && oyuncu.envanter > 0) {
+                    oyuncu.envanter--; l3_kitty.asama++; etkilesimSifirlandi = false;
+                    if (l3_kitty.asama === 3) { l3_kitty.patladi = true; l3_anahtar.gorunur = true; }
+                }
+                if (Math.abs(oyuncu.x - l3_kalpliKapi.x) < 80 && l3_anahtar.alindi) baslatSeviye(4);
+            }
+        }
+        if (mevcutSeviye === 2 && !l2_sarma.alindi && carpistilarMi(oyuncu, l2_sarma)) { l2_sarma.alindi = true; oyuncu.envanter++; }
+        if (mevcutSeviye === 3 && !l3_sarma.alindi && carpistilarMi(oyuncu, l3_sarma)) { l3_sarma.alindi = true; oyuncu.envanter++; }
+        if (mevcutSeviye === 3 && l3_anahtar.gorunur && !l3_anahtar.alindi && carpistilarMi(oyuncu, l3_anahtar)) l3_anahtar.alindi = true;
+    }
+
+    function acSifre(hedef, ipucu) { aktifSifreHedefi = hedef; document.getElementById('sifreIpucu').innerText = ipucu; document.getElementById('sifreEkrani').style.display = 'block'; oyunDurdu = true; }
+
+    function ciz() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.save(); ctx.translate(-kameraX, 0); 
+        if (mevcutSeviye === 1) { cizEv(200, 250); cizEv(600, 250); for (let p of l1_platformlar) { ctx.fillStyle = "#4CAF50"; ctx.fillRect(p.x, p.y, p.w, 10); ctx.fillStyle = "#795548"; ctx.fillRect(p.x, p.y + 10, p.w, p.h - 10); } cizSandik1(); cizAVM(l1_avm.x, l1_avm.y, l1_avm.w, l1_avm.h); } 
+        else if (mevcutSeviye === 2) { cizSinemaPerdesi(); for (let p of l2_platformlar) { ctx.fillStyle = p.kucuk ? "#8B0000" : "#444"; ctx.fillRect(p.x, p.y, p.w, p.h); } ctx.fillStyle = "#F39C12"; ctx.fillRect(l2_hp.x, l2_hp.y, l2_hp.w, l2_hp.h); for (let k of l2_koltuklar) cizKoltuk(k.x, k.y); if(!l2_sarma.alindi) cizSarma(l2_sarma.x, l2_sarma.y); cizKapi2(); }
+        else if (mevcutSeviye === 3) { ctx.fillStyle = "#F5DEB3"; ctx.fillRect(0, 380, 4000, 120); for (let p of l3_platformlar) { ctx.fillStyle = p.tip === "tas" ? "#7F8C8D" : "#8B4513"; ctx.fillRect(p.x, p.y, p.w, p.h); } if(!l3_sarma.alindi) cizSarma(l3_sarma.x, l3_sarma.y); cizHelloKitty(l3_kitty.x, l3_kitty.y, l3_kitty.asama); cizAnahtar(l3_anahtar.x, l3_anahtar.y); cizKalpliKapi(); }
+        else if (mevcutSeviye === 4) { cizFinalSahnesi(); for (let p of l4_platformlar) { ctx.fillStyle = "#4a0e0e"; ctx.fillRect(p.x, p.y, p.w, 5); } }
+        cizKizKarakter(oyuncu.x, oyuncu.y, oyuncu.yon, oyuncu.hareketEdiyor, oyuncu.animasyonKaresi);
+        ctx.restore();
+        ctx.fillStyle = "rgba(0,0,0,0.7)"; ctx.fillRect(10, 10, 100, 40); ctx.fillStyle = "white"; ctx.font = "16px Arial"; ctx.fillText("Sarma: " + oyuncu.envanter, 20, 35);
+        if(mevcutSeviye === 3 && l3_anahtar.alindi) ctx.fillText("🔑", 90, 35);
+        requestAnimationFrame(dongu);
+    }
+
+    function dongu() { guncelle(); ciz(); }
+
+    function sifreyiKontrolEt() {
+        const girilen = document.getElementById('sifreInput').value.toUpperCase();
+        let dogru = (aktifSifreHedefi === "sandik1") ? "1 KASIM" : "EDAMM";
+        if (girilen === dogru) { if(aktifSifreHedefi === "sandik1") { l1_sandik.acildi = true; oyuncu.envanter++; } else l2_kapi.acikMi = true; document.getElementById('sifreEkrani').style.display = 'none'; oyunDurdu = false; } else alert("Yanlış!"); document.getElementById('sifreInput').value = "";
+    }
+
+    baslatSeviye(1); dongu();
+</script>
+</body>
+</html>
